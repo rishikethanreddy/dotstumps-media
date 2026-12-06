@@ -94,18 +94,29 @@ function decide(prev, results) {
   return { state: st, pushes };
 }
 
+async function get(url, headers, ms) {
+  const res = await fetch(url, { headers, signal: AbortSignal.timeout(ms) });
+  const body = await res.text();
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!/__NEXT_DATA__|ScreeningEvent/.test(body)) throw new Error(`no page data in ${body.length} bytes`);
+  return body;
+}
+
+/**
+ * District (Akamai) answers 403 to GitHub's Azure runners, so: try direct once, then fetch the same
+ * page through the Jina reader relay (r.jina.ai, raw HTML incl. __NEXT_DATA__, cache bypassed).
+ */
 async function fetchHtml(date) {
-  if (process.env.HTML_DIR) return fs.readFileSync(path.join(process.env.HTML_DIR, `${date}.html`), 'utf8');
-  let lastErr;
+  if (process.env.HTML_DIR) return { html: fs.readFileSync(path.join(process.env.HTML_DIR, `${date}.html`), 'utf8'), via: 'file' };
+  const url = dateUrl(date);
+  const errs = [];
+  try { return { html: await get(url, { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'en-IN,en;q=0.9' }, 15000), via: 'direct' }; }
+  catch (e) { errs.push(`direct: ${e.message}`); }
   for (let i = 0; i < 3; i++) {
-    try {
-      const res = await fetch(dateUrl(date), { headers: { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'en-IN,en;q=0.9' }, signal: AbortSignal.timeout(25000) });
-      const body = await res.text();
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return body;
-    } catch (e) { lastErr = e; await new Promise((r) => setTimeout(r, 3000 * (i + 1))); }
+    try { return { html: await get(`https://r.jina.ai/${url}`, { 'X-Return-Format': 'html', 'X-No-Cache': 'true', 'X-Timeout': '30' }, 45000), via: 'jina' }; }
+    catch (e) { errs.push(`jina#${i + 1}: ${e.message}`); await new Promise((r) => setTimeout(r, 4000 * (i + 1))); }
   }
-  throw lastErr;
+  throw new Error(errs.join('; '));
 }
 
 async function push(p) {
@@ -135,9 +146,10 @@ async function main() {
   const results = [];
   for (const date of DATES.filter((d) => d >= now.date)) {
     try {
-      const r = analyze(D.parseCinemaHtml(await fetchHtml(date), date), date);
+      const { html, via } = await fetchHtml(date);
+      const r = analyze(D.parseCinemaHtml(html, date), date);
       results.push(r);
-      console.log(r.ok ? `[${date}] ${r.note}` : `[${date}] PARSE FAIL: ${r.error}`);
+      console.log(r.ok ? `[${date}] (${via}) ${r.note}` : `[${date}] (${via}) PARSE FAIL: ${r.error}`);
     } catch (e) {
       results.push({ ok: false, date, error: String(e.message || e) });
       console.log(`[${date}] FETCH FAIL: ${e.message || e}`);
