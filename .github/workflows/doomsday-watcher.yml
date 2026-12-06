@@ -1,0 +1,56 @@
+name: doomsday-watcher
+# Watches District for Avengers: Doomsday at Galaxy Cinemas G[XL], Vellore (17/18 Dec 2026)
+# and sends an urgent ntfy.sh push. Never books. Stops itself after 18 Dec 2026 (IST).
+# Independent of every other workflow in this repo; keeps its state in the Actions cache (no commits).
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"   # GitHub may start scheduled runs several minutes late
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "check | test-push"
+        default: check
+        required: true
+
+permissions:
+  contents: read
+  actions: write   # Actions cache + self-disable after the dates pass
+
+concurrency:
+  group: doomsday-watcher
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: doomsday-watcher
+          sparse-checkout-cone-mode: true
+          filter: blob:none
+      - name: Restore state
+        uses: actions/cache/restore@v4
+        with:
+          path: doomsday-watcher/state
+          key: doomsday-state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: doomsday-state-
+      - name: Check District
+        id: watch
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC || 'sniper-doomsday-oead9v19sf9v' }}
+          MODE: ${{ github.event.inputs.mode || 'check' }}
+        run: node doomsday-watcher/watch.js
+      - name: Save state
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: doomsday-watcher/state
+          key: doomsday-state-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Disable after the dates pass
+        if: steps.watch.outputs.expired == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow disable doomsday-watcher.yml --repo "$GITHUB_REPOSITORY" || true
