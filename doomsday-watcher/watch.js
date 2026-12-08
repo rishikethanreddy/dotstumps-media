@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * Doomsday watcher — runs on GitHub Actions every ~5 min.
+ * Doomsday watcher — one check per call; loop.sh calls it every ~2 min inside a long-running Actions job.
  * Checks District for Avengers: Doomsday at Galaxy Cinemas G[XL], Vellore and sends an
  * urgent ntfy.sh push the moment a listing appears. It never books anything.
  *
@@ -17,7 +17,7 @@ const PRIMARY_DATE = '2026-12-17';
 const LAST_DAY = '2026-12-18';          // IST; the watcher stops after this day
 const CONTENT_ID = '176735';
 const EARLIEST = 12 * 60;               // 12:00 PM
-const FAIL_ALERT_AFTER = 6;
+const FAIL_ALERT_AFTER = Number(process.env.FAIL_ALERT_AFTER) || 6;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 const isDoomsday = (s) => String(s.contentId) === CONTENT_ID || /doomsday/i.test(s.title || '');

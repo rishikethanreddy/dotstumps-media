@@ -5,13 +5,19 @@ name: doomsday-watcher
 
 on:
   schedule:
-    - cron: "*/5 * * * *"   # GitHub may start scheduled runs several minutes late
+    # GitHub's scheduler skips/delays frequent crons for hours, so each run loops for ~5.5 h
+    # (a check every 2 min) and an hourly cron just keeps a run alive or queued behind it.
+    - cron: "17 * * * *"
   workflow_dispatch:
     inputs:
       mode:
         description: "check | test-push"
         default: check
         required: true
+      loop_minutes:
+        description: "How long this run keeps checking (max 330)"
+        default: "330"
+        required: false
 
 permissions:
   contents: read
@@ -24,7 +30,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,7 +48,10 @@ jobs:
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC || 'sniper-doomsday-oead9v19sf9v' }}
           MODE: ${{ github.event.inputs.mode || 'check' }}
-        run: node doomsday-watcher/watch.js
+          LOOP_MINUTES: ${{ github.event.inputs.loop_minutes || '330' }}
+          INTERVAL: "120"
+          FAIL_ALERT_AFTER: "15"   # ~30 min of unreadable pages before the warning push
+        run: bash doomsday-watcher/loop.sh
       - name: Save state
         if: always()
         uses: actions/cache/save@v4
